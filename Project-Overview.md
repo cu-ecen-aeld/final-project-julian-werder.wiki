@@ -1,0 +1,140 @@
+# CAN Logger Gateway
+
+## Overview
+
+This project builds a CAN bus logger and network gateway on a Raspberry Pi 4 running a custom Buildroot image.
+
+A kernel module receives every frame from the Linux CAN stack, timestamps it, and stores it in a ring buffer exposed
+as a character device. A userspace daemon reads that device, writes the frames to a log file on the SD card, and
+streams them to network clients over TCP.
+
+The motivation is my work on the CU Boulder FSAE electric vehicle team. Our vehicle control and battery firmware
+communicate over CAN, and a small logger that can be left on the bus makes that traffic much easier to debug. This
+project stays focused on the logger itself and does not use any vehicle code.
+
+### Goals
+
+- Receive CAN frames on real hardware through SocketCAN
+- Capture frames in my own kernel module, with no frames lost silently (dropped frames are counted)
+- Log frames to the SD card
+- Stream live frames to more than one TCP client at a time
+- Build everything into a Buildroot image that starts the logger at boot
+
+### Block Diagram
+
+```mermaid
+flowchart LR
+    subgraph bus["CAN bus, 500 kbit/s, 120 ohm termination at both ends"]
+        node["NUCLEO-H723ZG with CAN transceiver<br/>(test traffic source)"]
+    end
+
+    subgraph pi["Raspberry Pi 4 Model B (1GB)"]
+        hat["RS485 CAN HAT<br/>MCP2515 + SN65HVD230"]
+        mcp["mcp251x driver<br/>can0 (SocketCAN)"]
+        mod["canlog kernel module<br/>ring buffer, /dev/canlog"]
+        daemon["canlogd daemon"]
+        sd["SD card log file"]
+        eth["Ethernet"]
+    end
+
+    client["Laptop TCP client"]
+
+    node <-->|"CAN high / CAN low"| hat
+    hat -->|"SPI0 + interrupt on GPIO25"| mcp
+    mcp -->|"can_rx_register callback"| mod
+    mod -->|"read / poll / ioctl"| daemon
+    daemon --> sd
+    daemon --> eth
+    eth -->|"TCP port 9000"| client
+```
+
+## Target Build System
+
+This project uses [Buildroot](https://github.com/buildroot/buildroot), starting from the Raspberry Pi 4 64-bit
+configuration and the Buildroot setup used in the course assignments.
+
+## Hardware Platform
+
+- Raspberry Pi 4 Model B (1GB) with a 5V 3A USB-C power supply
+- [Waveshare RS485 CAN HAT](https://www.waveshare.com/rs485-can-hat.htm) (MCP2515 CAN controller, SN65HVD230
+  transceiver, 3.3V logic), connected over SPI
+- NUCLEO-H723ZG with a 3.3V CAN transceiver, used only as a test traffic source
+
+The course
+[Raspberry Pi Hardware Support](https://github.com/cu-ecen-5013/buildroot-assignments-base/wiki/Raspberry-Pi-Hardware-Support)
+page covers the Pi 3, and its `hw-rpi` branch builds with `raspberrypi3_defconfig`. This project uses the Pi 4
+instead, which only changes the Buildroot defconfig and firmware. Buildroot support for the Pi 4 comes from the
+[raspberrypi4_64_defconfig](https://github.com/buildroot/buildroot/blob/master/configs/raspberrypi4_64_defconfig).
+
+The HAT is not on the supported hardware list, but it only needs the Pi's SPI bus, which is on the same header pins
+on the Pi 4. It is supported by the mainline mcp251x driver and the Raspberry Pi
+[mcp2515-can0 device tree overlay](https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/mcp2515-can0-overlay.dts).
+
+The Pi boots the custom Buildroot image from an SD card. The canlog module and canlogd daemon are added as Buildroot
+packages, the same way the assignment code was packaged.
+
+### Hardware Connections
+
+- The HAT plugs into the Pi's 40-pin header and uses SPI0 with GPIO25 as the interrupt
+- CAN high and CAN low run between the HAT and the transceiver on the NUCLEO-H723ZG
+- The two boards share a ground, and the bus has a 120 ohm terminator at each end
+- The Pi connects to the laptop over Ethernet
+
+## Open Source Projects Used
+
+- [Buildroot](https://github.com/buildroot/buildroot) `raspberrypi4_64_defconfig` and
+  [Raspberry Pi Linux kernel](https://github.com/raspberrypi/linux)
+- [SocketCAN](https://www.kernel.org/doc/html/latest/networking/can.html), the Linux CAN subsystem, including the
+  mcp251x and vcan drivers
+- [can-utils](https://github.com/linux-can/can-utils) for `cansend`, `candump` and `cangen`, used for test and bring-up
+
+## Previously Discussed Content
+
+- **Buildroot packaging and init scripts:** the image, packages, and startup scripts follow Assignments 4 and 5
+- **Character drivers:** `/dev/canlog` follows the `aesdchar` driver from Assignments 8 and 9
+- **Circular buffers:** the kernel ring buffer starts from the Assignment 7 and 8 circular buffer work
+- **ioctl:** filter and statistics controls follow the ioctl work from Assignment 9
+- **Sockets and threads:** `canlogd` builds on the multithreaded `aesdsocket` server from Assignments 5 and 6
+- **Kernel time and memory allocation:** frames are timestamped in the module, and the buffer is allocated with the
+  kernel allocators covered in lecture
+- **Concurrency:** the ring buffer is shared between the receive path and readers, and needs locking
+
+## New Content
+
+- **CAN and SocketCAN:** the CAN protocol, bit timing setup, and the Linux CAN network stack
+- **In-kernel CAN receive:** using `can_rx_register()` from a module. The callback runs in softirq context, so it
+  cannot sleep and needs a spinlock instead of the mutex used in Assignment 8
+- **Blocking read and poll:** readers sleep on a wait queue until frames arrive
+- **Device tree overlays and SPI:** enabling the MCP2515 on a real board with the right oscillator and interrupt
+- **Real hardware deployment:** booting a Buildroot image from an SD card instead of QEMU
+- **Throughput testing:** measuring frame loss at high bus load
+
+## Source Code Organization
+
+- **Build system repository:**
+  [final-project-julian-werder](https://github.com/cu-ecen-aeld/final-project-julian-werder): `buildroot`
+  submodule, `base_external` (defconfig, packages, rootfs overlay, init scripts) and the build scripts from the course
+  assignments
+- **Source code repository:** the same
+  [final-project-julian-werder](https://github.com/cu-ecen-aeld/final-project-julian-werder) repository, under
+  `src/`: `src/canlog` (kernel module), `src/canlogd` (daemon), `src/client` (TCP client), and `src/nucleo-sender`
+  (test traffic firmware)
+- The canlog and canlogd Buildroot packages build straight from `src/` with `SITE_METHOD = local`, so the image always
+  uses the code in the same commit
+- **Project board:** [AESD CAN Logger board](https://github.com/users/julian-werder/projects/1), hosted by the
+  empty [aesd-can-logger-project](https://github.com/julian-werder/aesd-can-logger-project) repository
+
+## Group Overview
+
+### Team Project Members
+
+- Julian Werder: single-member project, responsible for hardware, kernel driver, userspace, and build work
+
+## Schedule Page
+
+[Schedule](Schedule)
+
+## Shared Material
+
+This project is not being used with another course. It does not use material from previous semesters or other
+projects. The NUCLEO-H723ZG sender is a small test tool written for this project and contains no FSAE vehicle code.
