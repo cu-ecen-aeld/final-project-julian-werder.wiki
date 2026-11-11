@@ -2,7 +2,8 @@
 
 ## Overview
 
-This project builds a CAN bus logger and network gateway on a Raspberry Pi 4 running a custom Buildroot image.
+This project builds a CAN bus logger and network gateway on a Raspberry Pi 3 Model B+ running a custom Buildroot
+image.
 
 A kernel module receives every frame from the Linux CAN stack, timestamps it, and stores it in a ring buffer exposed
 as a character device. A userspace daemon reads that device, writes the frames to a log file on the SD card, and
@@ -25,10 +26,10 @@ project stays focused on the logger itself and does not use any vehicle code.
 ```mermaid
 flowchart LR
     subgraph bus["CAN bus, 500 kbit/s, 120 ohm termination at both ends"]
-        node["NUCLEO-H723ZG with CAN transceiver<br/>(test traffic source)"]
+        node["NUCLEO-H723ZG with CAN transceiver<br/>(car CAN bus emulator)"]
     end
 
-    subgraph pi["Raspberry Pi 4 Model B (1GB)"]
+    subgraph pi["Raspberry Pi 3 Model B+ (1GB)"]
         hat["RS485 CAN HAT<br/>MCP2515 + SN65HVD230"]
         mcp["mcp251x driver<br/>can0 (SocketCAN)"]
         mod["canlog kernel module<br/>ring buffer, /dev/canlog"]
@@ -50,24 +51,25 @@ flowchart LR
 
 ## Target Build System
 
-This project uses [Buildroot](https://github.com/buildroot/buildroot), starting from the Raspberry Pi 4 64-bit
+This project uses [Buildroot](https://github.com/buildroot/buildroot), starting from the Raspberry Pi 3 64-bit
 configuration and the Buildroot setup used in the course assignments.
 
 ## Hardware Platform
 
-- Raspberry Pi 4 Model B (1GB) with a 5V 3A USB-C power supply
+- Raspberry Pi 3 Model B+ (1GB) with a 5V 2.5A micro-USB power supply
 - [Waveshare RS485 CAN HAT](https://www.waveshare.com/rs485-can-hat.htm) (MCP2515 CAN controller, SN65HVD230
   transceiver, 3.3V logic), connected over SPI
-- NUCLEO-H723ZG with a 3.3V CAN transceiver, used only as a test traffic source
+- NUCLEO-H723ZG with a 3.3V CAN transceiver, emulating a car's CAN bus as the test traffic source
 
 The course
 [Raspberry Pi Hardware Support](https://github.com/cu-ecen-5013/buildroot-assignments-base/wiki/Raspberry-Pi-Hardware-Support)
-page covers the Pi 3, and its `hw-rpi` branch builds with `raspberrypi3_defconfig`. This project uses the Pi 4
-instead, which only changes the Buildroot defconfig and firmware. Buildroot support for the Pi 4 comes from the
-[raspberrypi4_64_defconfig](https://github.com/buildroot/buildroot/blob/master/configs/raspberrypi4_64_defconfig).
+page covers the Pi 3, and its `hw-rpi` branch builds a 32-bit image with `raspberrypi3_defconfig`. This project
+uses the same board but builds a 64-bit image from Buildroot's
+[raspberrypi3_64_defconfig](https://github.com/buildroot/buildroot/blob/master/configs/raspberrypi3_64_defconfig),
+so it matches the aarch64 setup used in the course assignments.
 
-The HAT is not on the supported hardware list, but it only needs the Pi's SPI bus, which is on the same header pins
-on the Pi 4. It is supported by the mainline mcp251x driver and the Raspberry Pi
+The HAT is not on the supported hardware list, but it only needs the Pi's SPI bus on the 40-pin header. It is
+supported by the mainline mcp251x driver and the Raspberry Pi
 [mcp2515-can0 device tree overlay](https://github.com/raspberrypi/linux/blob/rpi-6.12.y/arch/arm/boot/dts/overlays/mcp2515-can0-overlay.dts).
 
 The Pi boots the custom Buildroot image from an SD card. The canlog module and canlogd daemon are added as Buildroot
@@ -82,7 +84,7 @@ packages, the same way the assignment code was packaged.
 
 ## Open Source Projects Used
 
-- [Buildroot](https://github.com/buildroot/buildroot) `raspberrypi4_64_defconfig` and
+- [Buildroot](https://github.com/buildroot/buildroot) `raspberrypi3_64_defconfig` and
   [Raspberry Pi Linux kernel](https://github.com/raspberrypi/linux)
 - [SocketCAN](https://www.kernel.org/doc/html/latest/networking/can.html), the Linux CAN subsystem, including the
   mcp251x and vcan drivers
@@ -111,16 +113,14 @@ packages, the same way the assignment code was packaged.
 
 ## Source Code Organization
 
-- **Build system repository:**
-  [final-project-julian-werder](https://github.com/cu-ecen-aeld/final-project-julian-werder): `buildroot`
-  submodule, `base_external` (defconfig, packages, rootfs overlay, init scripts) and the build scripts from the course
-  assignments
-- **Source code repository:** the same
-  [final-project-julian-werder](https://github.com/cu-ecen-aeld/final-project-julian-werder) repository, under
-  `src/`: `src/canlog` (kernel module), `src/canlogd` (daemon), `src/client` (TCP client), and `src/nucleo-sender`
-  (test traffic firmware)
-- The canlog and canlogd Buildroot packages build straight from `src/` with `SITE_METHOD = local`, so the image always
-  uses the code in the same commit
+Everything is in one repository,
+[final-project-julian-werder](https://github.com/cu-ecen-aeld/final-project-julian-werder), split by board:
+- **Build system repository:** `rpi/` holds the `buildroot` submodule, `base_external` (defconfig, packages, rootfs
+  overlay, init scripts) and the build scripts from the course assignments
+- **Source code repository:** the same repository. `rpi/canlog` (kernel module), `rpi/canlogd` (daemon) and the TCP
+  client live next to the build system, and `stm32/` holds the NUCLEO-H723ZG car CAN bus emulator firmware
+- The canlog and canlogd Buildroot packages build straight from `rpi/` with `SITE_METHOD = local`, so the image
+  always uses the code in the same commit
 - **Project board:** [AESD CAN Logger board](https://github.com/users/julian-werder/projects/1), hosted by the
   empty [aesd-can-logger-project](https://github.com/julian-werder/aesd-can-logger-project) repository
 
@@ -137,4 +137,6 @@ packages, the same way the assignment code was packaged.
 ## Shared Material
 
 This project is not being used with another course. It does not use material from previous semesters or other
-projects. The NUCLEO-H723ZG sender is a small test tool written for this project and contains no FSAE vehicle code.
+students' projects. The NUCLEO-H723ZG emulator reuses the STM32 platform setup from my own FSAE vehicle control unit
+firmware (the STM32CubeMX generated HAL, FreeRTOS and CMake project files, plus a non-blocking debug log helper).
+Its CAN messages and traffic model are written for this project and it contains no vehicle control logic.
