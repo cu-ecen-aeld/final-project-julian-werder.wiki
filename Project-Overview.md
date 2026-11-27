@@ -1,20 +1,25 @@
-# CAN Logger Gateway
+# CAN Logger Gateway and CAN Reflasher
 
 ## Overview
 
-This project builds a CAN bus logger and network gateway on a Raspberry Pi 3 Model B+ running a custom Buildroot
-image.
+This project builds a CAN bus logger and firmware reflasher on a Raspberry Pi 3 Model B+ running a custom Buildroot
+image. The main feature is reflashing: the Pi replaces the firmware of an STM32H723 node over the same CAN bus,
+using a bootloader I wrote for the STM32 and a flashing tool on the Pi.
 
 A kernel module receives every frame from the Linux CAN stack, timestamps it, and stores it in a ring buffer exposed
 as a character device. A userspace daemon reads that device, writes the frames to a log file on the SD card, and
-streams them to network clients over TCP.
+streams them to network clients over TCP. The logger also records the flashing traffic, so a firmware update can be
+checked afterwards.
 
 The motivation is my work on the CU Boulder FSAE electric vehicle team. Our vehicle control and battery firmware
-communicate over CAN, and a small logger that can be left on the bus makes that traffic much easier to debug. This
-project stays focused on the logger itself and does not use any vehicle code.
+communicate over CAN, and a small logger that can be left on the bus makes that traffic much easier to debug. Being able
+to update a node's firmware over the bus means not opening the car to plug in a debugger. This project stays on a bench
+node and does not use any vehicle code.
 
 ### Goals
 
+- Reflash the STM32H723 node's firmware from the Pi over the CAN bus, with my own bootloader that can't overwrite
+  itself and never starts a corrupted image
 - Receive CAN frames on real hardware through SocketCAN
 - Capture frames in my own kernel module, with no frames lost silently (dropped frames are counted)
 - Log frames to the SD card
@@ -26,7 +31,7 @@ project stays focused on the logger itself and does not use any vehicle code.
 ```mermaid
 flowchart LR
     subgraph bus["CAN bus, 500 kbit/s, 120 ohm termination at both ends"]
-        node["NUCLEO-H723ZG with CAN transceiver<br/>(car CAN bus emulator)"]
+        node["NUCLEO-H723ZG with CAN transceiver<br/>bootloader (sector 0) + car CAN bus emulator"]
     end
 
     subgraph pi["Raspberry Pi 3 Model B+ (1GB)"]
@@ -34,6 +39,7 @@ flowchart LR
         mcp["mcp251x driver<br/>can0 (SocketCAN)"]
         mod["canlog kernel module<br/>ring buffer, /dev/canlog"]
         daemon["canlogd daemon"]
+        flash["canflash tool"]
         sd["SD card log file"]
         eth["Ethernet"]
     end
@@ -43,6 +49,7 @@ flowchart LR
     node <-->|"CAN high / CAN low"| hat
     hat -->|"SPI0 + interrupt on GPIO25"| mcp
     mcp -->|"can_rx_register callback"| mod
+    flash -->|"raw CAN socket, IDs 0x700-0x78F"| mcp
     mod -->|"read / poll / ioctl"| daemon
     daemon --> sd
     daemon --> eth
@@ -59,7 +66,8 @@ configuration and the Buildroot setup used in the course assignments.
 - Raspberry Pi 3 Model B+ (1GB) with a 5V 2.5A micro-USB power supply
 - [Waveshare RS485 CAN HAT](https://www.waveshare.com/rs485-can-hat.htm) (MCP2515 CAN controller, SN65HVD230
   transceiver, 3.3V logic), connected over SPI
-- NUCLEO-H723ZG with a 3.3V CAN transceiver, emulating a car's CAN bus as the test traffic source
+- NUCLEO-H723ZG with a 3.3V CAN transceiver, emulating a car's CAN bus as the test traffic source and running
+  the CAN bootloader
 
 The course
 [Raspberry Pi Hardware Support](https://github.com/cu-ecen-5013/buildroot-assignments-base/wiki/Raspberry-Pi-Hardware-Support)
@@ -110,6 +118,11 @@ packages, the same way the assignment code was packaged.
 - **Device tree overlays and SPI:** enabling the MCP2515 on a real board with the right oscillator and interrupt
 - **Real hardware deployment:** booting a Buildroot image from an SD card instead of QEMU
 - **Throughput testing:** measuring frame loss at high bus load
+- **STM32 bootloader:** flash sector erase and 256-bit flash word programming on the H723, relocating the app's
+  vector table to 0x08020000, and handing over from the bootloader to the app (resetting clocks, interrupts, stack
+  pointer)
+- **My own flashing protocol over classic CAN:** acknowledged 32-byte writes, safe retries, CRC-32 check before the
+  app is marked valid. ST's ROM bootloader only speaks CAN FD, which the MCP2515 can't do
 
 ## Source Code Organization
 
@@ -118,9 +131,11 @@ Everything is in one repository,
 - **Build system repository:** `rpi/` holds the `buildroot` submodule, `base_external` (defconfig, packages, rootfs
   overlay, init scripts) and the build scripts from the course assignments
 - **Source code repository:** the same repository. `rpi/canlog` (kernel module), `rpi/canlogd` (daemon) and the TCP
-  client live next to the build system, and `stm32/` holds the NUCLEO-H723ZG car CAN bus emulator firmware
-- The canlog and canlogd Buildroot packages build straight from `rpi/` with `SITE_METHOD = local`, so the image
-  always uses the code in the same commit
+  client live next to the build system, and `stm32/` holds the NUCLEO-H723ZG car CAN bus emulator firmware.
+  `stm32/bootloader/` holds the bootloader, `common/blproto/` the flashing protocol (shared by the bootloader, the Pi
+  tool and its tests) and `rpi/canflash/` the Pi flashing tool
+- The canlog, canlogd and canflash Buildroot packages build straight from `rpi/` with `SITE_METHOD = local`, so the
+  image always uses the code in the same commit
 - **Project board:** [AESD CAN Logger board](https://github.com/users/julian-werder/projects/1), hosted by the
   empty [aesd-can-logger-project](https://github.com/julian-werder/aesd-can-logger-project) repository
 
@@ -136,7 +151,15 @@ Everything is in one repository,
 
 ## Shared Material
 
-This project is not being used with another course. It does not use material from previous semesters or other
-students' projects. The NUCLEO-H723ZG emulator reuses the STM32 platform setup from my own FSAE vehicle control unit
-firmware (the STM32CubeMX generated HAL, FreeRTOS and CMake project files, plus a non-blocking debug log helper).
-Its CAN messages and traffic model are written for this project and it contains no vehicle control logic.
+This project is not being used with another course. It does not use material from previous semesters or other students'
+projects. The NUCLEO-H723ZG emulator reuses the STM32 platform setup from my own FSAE vehicle control unit firmware (the
+STM32CubeMX generated HAL, FreeRTOS and CMake project files, plus a non-blocking debug log helper). Its CAN messages and
+traffic model are written for this project and it contains no vehicle control logic. The bootloader and flashing
+protocol are written for this project.
+
+## Future Work
+
+- Put the bootloader on the FSAE car's real CAN bus: pick IDs that don't clash with the car's traffic and flash more
+  than one node
+- Signed images, so only my firmware can be flashed
+- Write-protect the bootloader sector with the option bytes
