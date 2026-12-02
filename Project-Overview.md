@@ -35,8 +35,8 @@ flowchart LR
     end
 
     subgraph pi["Raspberry Pi 3 Model B+ (1GB)"]
-        hat["RS485 CAN HAT<br/>MCP2515 + SN65HVD230"]
-        mcp["mcp251x driver<br/>can0 (SocketCAN)"]
+        hat["RS485 CAN HAT (MCP2515 + SN65HVD230)<br/>or a USB slcan adapter"]
+        mcp["mcp251x or slcan driver<br/>can0 (SocketCAN)"]
         mod["canlog kernel module<br/>ring buffer, /dev/canlog"]
         daemon["canlogd daemon"]
         flash["canflash tool"]
@@ -66,6 +66,8 @@ configuration and the Buildroot setup used in the course assignments.
 - Raspberry Pi 3 Model B+ (1GB) with a 5V 2.5A micro-USB power supply
 - [Waveshare RS485 CAN HAT](https://www.waveshare.com/rs485-can-hat.htm) (MCP2515 CAN controller, SN65HVD230
   transceiver, 3.3V logic), connected over SPI
+- Fallback: a USB CAN adapter that speaks slcan (kernel `cdc-acm` + `slcan` drivers, `slcand`). `S40can` uses it
+  when the HAT doesn't probe, and it comes up as the same can0
 - NUCLEO-H723ZG with a 3.3V CAN transceiver, emulating a car's CAN bus as the test traffic source and running
   the CAN bootloader
 
@@ -89,6 +91,19 @@ packages, the same way the assignment code was packaged.
 - CAN high and CAN low run between the HAT and the transceiver on the NUCLEO-H723ZG
 - The two boards share a ground, and the bus has a 120 ohm terminator at each end
 - The Pi connects to the laptop over Ethernet
+
+### Hardware Day (2026-12-02)
+
+- The CAN HAT went missing, so I added the USB slcan adapter fallback above. canlog, canlogd and canflash didn't
+  change, since the adapter is still can0.
+- With the adapter in listen-only mode the Pi logged the FSAE car's CAN bus at 500 kbit/s with 0 errors and 0 dropped
+  frames.
+- The adapter only passes 29-bit frames. The bootloader now answers in whichever ID format the host used,
+  `canflash -x` sends 29-bit IDs, and an `EMU_CAR_BUS` build of the emulator sends only its version frame, for a
+  bus that already has real traffic.
+- The NUCLEO to Pi test on a real bus is still open (the NUCLEO side needs its transceiver board), so the demo runs
+  on vcan as can0 with `fakenode` standing in for the bootloader: filters, two TCP clients, the loss test (10000 of
+  10000 frames, 0 dropped) and canflash all pass on the Pi. The demo script is `rpi/demo/demo.sh`.
 
 ## Open Source Projects Used
 
@@ -159,7 +174,9 @@ protocol are written for this project.
 
 ## Future Work
 
-- Put the bootloader on the FSAE car's real CAN bus: pick IDs that don't clash with the car's traffic and flash more
-  than one node
+- Bench bus test with the HAT or an adapter that passes 11-bit frames: loss table at real bus rates and
+  reflash timing
+- Put the bootloader on the FSAE car's real CAN bus: get the car's ID map first, pick IDs that don't clash, and flash
+  more than one node
 - Signed images, so only my firmware can be flashed
 - Write-protect the bootloader sector with the option bytes
