@@ -10,7 +10,7 @@ Status key: ❌ Not started, ➕ In progress, 🔴 Blocked, ✔️ Complete
 | Sprint 1 (2026-11-08) | ✔️ | Julian | [Add SocketCAN, vcan and can-utils to the QEMU image](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/2) |
 | Sprint 1 (2026-11-08) | ✔️ | Julian | [Capture frames in the canlog kernel module](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/3) |
 | Sprint 1 (2026-11-08) | ✔️ | Julian | [Boot a Buildroot image on the Raspberry Pi 3 B+](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/4) |
-| Sprint 2 (2026-11-15) | 🔴 | Julian | [Bring up the CAN HAT as can0](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/7) |
+| Sprint 2 (2026-11-15) | ✔️ | Julian | [Bring up the CAN HAT as can0](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/7) |
 | Sprint 2 (2026-11-15) | 🔴 | Julian | [Emulate the car CAN bus on the NUCLEO-H723ZG](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/8) |
 | Sprint 2 (2026-11-15) | ✔️ | Julian | [Log frames to the SD card with canlogd](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/5) |
 | Sprint 2 (2026-11-15) | ✔️ | Julian | [Load canlog and start canlogd at boot](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/6) |
@@ -20,7 +20,7 @@ Status key: ❌ Not started, ➕ In progress, 🔴 Blocked, ✔️ Complete
 | Sprint 3 (2026-11-29) | ✔️ | Julian | [Set the clock with NTP](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/12) |
 | Sprint 3 (2026-11-29) | ✔️ | Julian | [CAN bootloader for the NUCLEO-H723ZG](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/14) |
 | Sprint 3 (2026-11-29) | ✔️ | Julian | [canflash: flash the NUCLEO from the Pi](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/15) |
-| Final demo (2026-12-02) | ➕ | Julian | [Measure frame loss under bus load](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/13) |
+| Final demo (2026-12-02) | ✔️ | Julian | [Measure frame loss under bus load](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/13) |
 | Final demo (2026-12-02) | 🔴 | Julian | [Reflash the emulator over CAN on the real bus](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/16) |
 | Final demo (2026-12-02) | ➕ | Julian | [Record the demo video](https://github.com/cu-ecen-aeld/final-project-julian-werder/issues/17) |
 
