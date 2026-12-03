@@ -172,6 +172,10 @@ STM32CubeMX generated HAL, FreeRTOS and CMake project files, plus a non-blocking
 traffic model are written for this project and it contains no vehicle control logic. The bootloader and flashing
 protocol are written for this project.
 
+## Student Video Demos
+
+- [Julian Werder Final Project Video](Julian-Werder-Final-Project-Video)
+
 ## Future Work
 
 - Bench bus test with the HAT or an adapter that passes 11-bit frames: loss table at real bus rates and
